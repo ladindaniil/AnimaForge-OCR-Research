@@ -1,3 +1,7 @@
 __pycache__/
 *.pyc
 CRNN_VGG16_BN/checkpoints/
+UPSCALE/.deps/
+UPSCALE/data/
+UPSCALE/weights/
+UPSCALE/results/
