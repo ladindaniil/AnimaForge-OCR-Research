@@ -28,3 +28,5 @@ python -m UPSCALE.benchmark --data UPSCALE/data/IIIT5K --ocr UPSCALE/weights/CRN
 ```
 
 Скрипт выведет метрики в терминал и сохранит эталон, исходное предсказание и предсказания после обработки для каждого слова в `UPSCALE/results/predictions_area.csv`. Для повторного прогона на `train` добавьте `--split train`.
+
+
