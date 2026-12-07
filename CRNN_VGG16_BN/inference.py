@@ -25,7 +25,9 @@ def main() -> None:
         description="crnn_vgg16_bn single-image text recognition (standalone, no doctr)"
     )
     parser.add_argument("image", help="path to a single image (line/word crop)")
-    parser.add_argument("--weights", default=None, help="path to the .pt checkpoint (default: bundled weights/)")
+    parser.add_argument("--weights", required=True,
+                        help="path to a trained CRNN checkpoint (.pt, any filename: "
+                             "best.pt, epoch_001.pt, or docTR's french crnn_vgg16_bn)")
     parser.add_argument("--device", default=None, help="cpu | cuda (auto-detected by default)")
     parser.add_argument("--no-split", action="store_true", help="disable wide-crop splitting (AR>8)")
     parser.add_argument("--confidence", action="store_true", help="also print the recognition confidence")

@@ -7,13 +7,17 @@ installing the `doctr` package**.
 No detection module — input is a single text **line/word crop**, output is the recognized
 string + confidence.
 
-**English configuration** (100-char vocab, 101 output classes). **No official english-vocab
-pretrained recognition checkpoint exists** — every docTR zoo recognition model (crnn, sar,
-parseq, vitstr, master, viptr) is french-vocab. The french-trained `crnn_vgg16_bn` weights
-were therefore removed; the model instead initializes its backbone from docTR's
+**French configuration** (126-char vocab, 127 output classes). The model uses docTR's
+french vocabulary — the vocabulary of the only official `crnn_vgg16_bn` recognition
+checkpoint (every docTR zoo recognition model — crnn, sar, parseq, vitstr, master, viptr
+— is french-vocab). docTR's french `crnn_vgg16_bn` checkpoint therefore loads **as-is**,
+including its `linear` head: no remapping, no skipped tensors, no retraining required to
+run it. Pass it with `--weights` (see below).
+
+Without a recognition checkpoint, the model can also start from docTR's
 **backbone-pretraining checkpoint** (`vgg16_bn_r-d108c19c.pt` — the same initialization
-docTR uses when building a CRNN without recognition weights), while the output head starts
-fresh. **Train the model (see below) before using it for inference.**
+docTR uses when building a CRNN without recognition weights) with a fresh output head;
+train it (see below) before using it for inference.
 
 ## Layout
 
@@ -21,7 +25,7 @@ fresh. **Train the model (see below) before using it for inference.**
 CRNN_VGG16_BN/
 ├── crnn.py                     # CRNN model, CTC best-path decoding, weight loading
 ├── backbone.py                 # torchvision VGG-16-BN with rectangular (2,1) MaxPools
-├── vocab.py                    # english vocabulary, 100 chars (index i -> class i)
+├── vocab.py                    # docTR french vocabulary, 126 chars (index i -> class i)
 ├── preprocess.py               # resize (32,128), preserve aspect ratio, pad, normalize
 ├── predictor.py                # Recognizer: batching + wide-crop splitting/merging (AR > 8)
 ├── inference.py                # CLI: single image -> recognized character sequence
@@ -42,7 +46,7 @@ CRNN_VGG16_BN/
 | CTC post-processor | same crnn file (`CTCPostProcessor`) |
 | Preprocessing (resize AR-preserve, normalize) | `doctr/models/preprocessor/pytorch.py`, `doctr/transforms` (recognition zoo does **not** symmetric-pad) |
 | Wide-crop splitting & merging | `doctr/models/recognition/predictor/_utils.py`, `doctr/models/recognition/utils.py` |
-| Vocabulary | `doctr/datasets/vocabs.py` → `VOCABS["english"]` (100 chars) |
+| Vocabulary | `doctr/datasets/vocabs.py` → `VOCABS["french"]` (126 chars) |
 | Backbone pretraining checkpoint | `default_cfgs["vgg16_bn_r"]["url"]` (doctr-static v0.4.1) |
 
 ## Usage
@@ -52,12 +56,14 @@ All commands are run from the repo root (`AnimaForge-OCR-Research/`), so the
 
 ### Single-image inference
 
-> Note: until the model has been trained, predictions are meaningless (fresh head).
+> `--weights` is **required** — there is no bundled recognition checkpoint. The path can be
+> any trained `.pt` (docTR's french `crnn_vgg16_bn`, or a checkpoint produced by
+> `train.py` such as `best.pt` / `epoch_001.pt`; the filename does not matter).
 
 ```bash
-python -m CRNN_VGG16_BN.inference <image_path>
-python -m CRNN_VGG16_BN.inference <image> --confidence --json
-python -m CRNN_VGG16_BN.inference <image> --weights CRNN_VGG16_BN/checkpoints/<run>/best.pt
+python -m CRNN_VGG16_BN.inference <image_path> --weights ../checkpoints/crnn_vgg16_bn-french.pt
+python -m CRNN_VGG16_BN.inference <image> --confidence --json \
+    --weights CRNN_VGG16_BN/checkpoints/<run>/best.pt
 ```
 
 ### Benchmark (CER / WER) on the b-mod dataset
@@ -66,9 +72,11 @@ python -m CRNN_VGG16_BN.inference <image> --weights CRNN_VGG16_BN/checkpoints/<r
 python -m CRNN_VGG16_BN.benchmark \
     --images   b-mod_lines/lines \
     --answers  b-mod_lines/train.easy \
+    --weights  ../checkpoints/crnn_vgg16_bn-french.pt \
     --batch-size 256 --progress 2
 ```
 
+- `--weights` is **required** (same rules as inference: any trained `.pt`, any filename).
 - `--answers` expects the b-mod format, one `<filename> <transcript>` per line
   (`train.easy`, `train.medium`, `train.hard` in `b-mod_lines/`).
 - `--split-file` (optional) restricts the run to a listed subset of filenames
@@ -98,6 +106,11 @@ python -m CRNN_VGG16_BN.train --data-dir b-mod_lines --device cuda --amp --epoch
 python -m CRNN_VGG16_BN.train --data-dir b-mod_lines --limit-train 128 --limit-val 64 --epochs 1
 ```
 
+Training starts from docTR's backbone-pretraining checkpoint with a fresh output head by
+default, so `train.py` does not take `--weights`. The model uses the french vocabulary,
+so a checkpoint written by `train.py` can then be loaded unchanged by inference.py /
+benchmark.py.
+
 - `--data-dir` points at the dataset root with `lines/{train,test}` and the
   `train.*` / `test.*` answer files (`<filename> <transcript>` per line).
 - `--train-splits` / `--test-splits` restrict the answer files
@@ -126,7 +139,7 @@ Install dependencies with `pip install -r requirements.txt` (`torch`, `torchvisi
 ```python
 from CRNN_VGG16_BN.predictor import Recognizer, load_image
 
-reco = Recognizer()                                  # loads weights/, auto device
+reco = Recognizer(weights_path="../checkpoints/crnn_vgg16_bn-french.pt")  # required
 crop = load_image("b-mod_lines/lines/train/<file>.jpg")  # H x W x 3 uint8 RGB
 text, conf = reco([crop])[0]
 print(text, conf)
@@ -140,8 +153,8 @@ Batch any list of crops: `texts = [t for t, _ in reco(crops)]`.
   normalized with mean `(0.694, 0.695, 0.693)`, std `(0.299, 0.296, 0.301)`.
 - Backbone: torchvision `vgg16_bn` with the **last 3 MaxPool kernels replaced by (2, 1)**
   → features `(N, 512, 4, 16)` for a 32x128 input.
-- Head: reshape to sequence `(N, 16, 2048)` → 2-layer bi-LSTM (hidden 128) → Linear(256 → 101).
-- Output: CTC logits `(N, T, 101)`; 100 vocab classes + 1 blank (index 100, last).
+- Head: reshape to sequence `(N, 16, 2048)` → 2-layer bi-LSTM (hidden 128) → Linear(256 → 127).
+- Output: CTC logits `(N, T, 127)`; 126 vocab classes + 1 blank (index 126, last).
   Best-path decoding collapses repeats/blanks; word confidence = **min** char probability.
 - Wide crops (aspect ratio > 8) are split into slices targeting AR 6 with 50 % overlap and
   the per-slice predictions are merged (edit-distance alignment) — identical to docTR.
@@ -150,11 +163,13 @@ Batch any list of crops: `texts = [t for t, _ in reco(crops)]`.
 
 ## Notes
 
-- There is no english-vocab pretrained recognition checkpoint for this architecture; the
-  bundled `weights/vgg16_bn_r-d108c19c.pt` only pretrains the VGG backbone (its french
-  classification head is ignored on load). The CRNN's output head is always trained by
-  `train.py`. Any trained checkpoint (`best.pt`, `epoch_*.pt` — or even a training-state
-  `last.pt`) can be passed as `--weights` to inference.py / benchmark.py.
+- The model is configured for docTR's french vocabulary, so the official french
+  `crnn_vgg16_bn` checkpoint loads completely — all 109 tensors, including
+  `linear.weight`/`linear.bias` (127 classes + blank). The bundled
+  `weights/vgg16_bn_r-d108c19c.pt` only pretrains the VGG backbone (its classification
+  head is ignored on load) and is not a recognition checkpoint. Any trained checkpoint
+  (`best.pt`, `epoch_*.pt` — or even a training-state `last.pt`) can be passed as
+  `--weights` to inference.py / benchmark.py.
 - The original `merge_strings` uses `rapidfuzz` for Levenshtein distance/opcodes. This port
   uses `rapidfuzz` when installed (bit-exact with docTR) and otherwise falls back to an
   equivalent pure-Python DP implementation — **both paths were verified to produce 0
