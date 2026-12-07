@@ -257,7 +257,9 @@ class Recognizer:
     """Line/word crop text recognizer built on the pretrained crnn_vgg16_bn.
 
     Args:
-        weights_path: path to the .pt checkpoint (default: bundled in weights/)
+        weights_path: path to a trained CRNN checkpoint (.pt of any filename: `best.pt`,
+            `epoch_*.pt`, docTR's french `crnn_vgg16_bn`, ...). Required — there is no
+            bundled recognition checkpoint.
         batch_size: number of (possibly split) crops per forward pass
         split_wide_crops: split crops with aspect ratio > `critical_ar` (matches doctr)
     """
@@ -270,6 +272,12 @@ class Recognizer:
         device: str | None = None,
         amp: bool = False,
     ) -> None:
+        if weights_path is None:
+            raise ValueError(
+                "weights_path is required: pass a trained CRNN checkpoint "
+                "(.pt, any filename, e.g. best.pt, epoch_001.pt, or docTR's "
+                "french crnn_vgg16_bn)"
+            )
         if device is None:
             device = "cuda" if torch.cuda.is_available() else "cpu"
         if device.startswith("cuda") and not torch.cuda.is_available():

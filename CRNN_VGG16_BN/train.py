@@ -31,7 +31,7 @@
 #   - The vocabulary has NO space character; by default characters outside the vocab
 #     are stripped from targets (--oov {strip,skip,error}).
 #   - Targets are truncated to max_length=32 like at decode time; the CTC loss uses
-#     blank = len(vocab) (= 100 for the english vocab) and zero_infinity=True.
+#     blank = len(vocab) (= 126 for the french vocab) and zero_infinity=True.
 
 import argparse
 import copy

@@ -4,7 +4,7 @@
 # No dependency on the `doctr` package: only torch, torchvision, numpy.
 #
 # Input : RGB image tensor (N, 3, 32, 128), float in [0, 1], normalized (see preprocess.py)
-# Output: logits (N, T, len(vocab) + 1) with T = 32 max decode steps; english vocab -> 101 classes
+# Output: logits (N, T, len(vocab) + 1) with T = 32 max decode steps; french vocab -> 127 classes
 
 from typing import Any
 
@@ -289,14 +289,14 @@ def crnn_vgg16_bn(
     weights_path: str | None = None,
     pretrained_backbone: bool = True,
 ) -> CRNN:
-    """Instantiate the crnn_vgg16_bn recognition model (english vocab).
+    """Instantiate the crnn_vgg16_bn recognition model (french vocab).
 
     Args:
-        weights_path: path to a trained CRNN checkpoint (state_dict, e.g. a
-            `best.pt`/`epoch_*.pt` produced by train.py). When omitted, the model is
-            built fresh with docTR's backbone-pretraining initialization
-            (`vgg16_bn_r-d108c19c.pt`, downloaded on first use if missing) and a
-            freshly initialized output head.
+        weights_path: path to a trained CRNN checkpoint (state_dict, e.g. docTR's
+            french `crnn_vgg16_bn` or a `best.pt`/`epoch_*.pt` produced by train.py).
+            When omitted, the model is built fresh with docTR's backbone-pretraining
+            initialization (`vgg16_bn_r-d108c19c.pt`, downloaded on first use if
+            missing) and a freshly initialized output head.
         pretrained_backbone: initialize the backbone from docTR's backbone-pretraining
             checkpoint when no `weights_path` is given (this is the initialization
             docTR uses for a CRNN without recognition weights).
@@ -305,9 +305,9 @@ def crnn_vgg16_bn(
         CRNN model in eval mode.
 
     Note:
-        There is NO official english-vocab pretrained recognition checkpoint for this
-        architecture (docTR's zoo models are all french-vocab). The output `linear`
-        head must be trained (train.py) before predictions are meaningful.
+        The model uses docTR's french vocabulary, the vocabulary of the official
+        `crnn_vgg16_bn` checkpoint, so that checkpoint (and any checkpoint produced by
+        train.py) loads as-is, including the `linear` head.
     """
     import os
 
