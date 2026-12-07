@@ -9,10 +9,10 @@
 # When `pretrained_backbone=True`, the feature extractor is initialized from docTR's
 # backbone-pretraining checkpoint (`vgg16_bn_r-d108c19c.pt`, doctr-static v0.4.1),
 # exactly like `doctr.models.recognition.crnn` does when building a model without
-# recognition weights. The checkpoint's classification head (french-vocab, unused)
-# is ignored. The english CRNN (100-char vocab) has no official pretrained
-# recognition checkpoint; its `linear` head is always freshly initialized and must
-# be trained.
+# recognition weights. The checkpoint's classification head is ignored. The CRNN is
+# configured for docTR's french vocabulary, so the official french `crnn_vgg16_bn`
+# checkpoint loads as-is (see crnn.py); the backbone-pretraining checkpoint only
+# initializes the feature extractor when no recognition checkpoint is given.
 
 import os
 import urllib.request
