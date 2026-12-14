@@ -42,7 +42,7 @@ import numpy as np
 import torch
 
 from CRNN_VGG16_BN.predictor import Recognizer, load_image
-from .llm import llm_batch_correction
+from .llm import llm_batch_correction,init
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp")
 
 
@@ -194,9 +194,9 @@ def run(args: argparse.Namespace) -> int:
     for chunk_start in range(0, len(paths), args.chunk_size):
         chunk = paths[chunk_start : chunk_start + args.chunk_size]
         crops = [load_image(p) for p in chunk]
-        preds = recognizer(crops)
-        preds = llm_batch_correction(preds)
-        for path, pred_text in zip(chunk, preds):
+        text,_ = recognizer(crops)
+        text = llm_batch_correction(text)
+        for path, pred_text in zip(chunk, text):
             gt_text = gt[name_of[path]]
             p_norm, g_norm = normalize(pred_text, args.keep_spaces), normalize(gt_text, args.keep_spaces)
 
@@ -275,6 +275,7 @@ def main() -> None:
     parser.add_argument("--progress", type=int, default=0, metavar="N", help="print progress every N chunks")
     args = parser.parse_args()
 
+    init(args.batch_size)
     if not os.path.isfile(args.answers):
         sys.exit(f"error: answers file not found: {args.answers}")
     if not os.path.isdir(args.images):

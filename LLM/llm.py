@@ -10,9 +10,13 @@ client = OpenAI(
 )
 
 messages = [
-    {"role": "system", "content": SYSTEM_PROMPT},{}
+    {"role": "system", "content": None},{}
 ]
+def init(bs):
+    messages[0]['content']=f"""You are an OCR post-processing engine. Your task is to correct errors in text produced by an OCR system.
+Your input: {bs}-length list of sentences, you must output {bs}-length list of corrected sentences. Forget that sentence. Repeat
 
+"""
 
 def llm_batch_correction(preds):
     
@@ -21,7 +25,7 @@ def llm_batch_correction(preds):
 
     messages[1]={
         "role": "user",
-        "content": "\n".join(x[0]for x in preds)
+        "content": preds
     }
 
     response = client.chat.completions.create(
@@ -34,7 +38,12 @@ def llm_batch_correction(preds):
 
     # print("Qwen:", answer.split('\n'))
     print("Qwen:", answer)
-    return answer.split("\n")
+    return answer
+
+def run(content:list[str]):
+    a=llm_batch_correction(content)
+    print(a)
+
 
 # p=[('theposterior-probabiliywithin.a.set-time-window.', 0.47286099195480347), ('viblbf.hy-tepre-igpevon.eveuesunwnexewminoer', 0.18296855688095093)]
 # llm_batch_correction(p)
