@@ -11,3 +11,19 @@
   height: 0;
   width: 0;
 }
+
+@keyframes attachment-shake {
+  0%, 100% {
+    transform: translateX(0);
+  }
+  20%, 60% {
+    transform: translateX(-3px);
+  }
+  40%, 80% {
+    transform: translateX(3px);
+  }
+}
+
+.attachment-shake {
+  animation: attachment-shake 0.4s ease-in-out;
+}

@@ -30,7 +30,7 @@ export default function ChatContainer({
                 initial={false}
                 animate={{ x: isSideBarOpen ? "calc(8.75vw)" : "0vw" }}
                 transition={{ duration: 0.3, ease: "easeInOut" }}
-                className="pointer-events-auto flex flex-col w-full max-w-3xl px-4 min-h-0 h-full py-4"
+                className={`pointer-events-auto flex flex-col w-full max-w-3xl px-4 min-h-0 h-full pt-4 ${hasMessages ? "pb-14" : "pb-4"}`}
             >
                 {/* Chat title */}
                 <AnimatePresence initial={false}>

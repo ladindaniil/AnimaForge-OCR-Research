@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { FaPaperclip, FaArrowRight, FaChevronDown, FaSpinner, FaTimes } from "react-icons/fa";
 import Dropdown from "../../../Components/Buttons/Dropdown";
 import { useTranslation } from "react-i18next";
@@ -10,6 +11,8 @@ import {
 } from "../../../Constants/OCR";
 import { readImageFile } from "../../../Services/ocrApi";
 
+const NO_IMAGE_TOOLTIP_DURATION_MS = 3000;
+
 export default function ChatBox({ onSend, isSending = false }) {
     const { t } = useTranslation();
     const fileInputRef = useRef(null);
@@ -18,11 +21,23 @@ export default function ChatBox({ onSend, isSending = false }) {
     const [input, setInput] = useState("");
     const [image, setImage] = useState(null);
     const [localError, setLocalError] = useState("");
+    const [noImageError, setNoImageError] = useState(false);
+    const [shakeKey, setShakeKey] = useState(0);
     const [isReading, setIsReading] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
     const isBusy = isSending || isReading || isSubmitting;
     const canSend = Boolean(image && selectedModel) && !isBusy;
+
+    useEffect(() => {
+        if (!noImageError) return undefined;
+
+        const timer = window.setTimeout(
+            () => setNoImageError(false),
+            NO_IMAGE_TOOLTIP_DURATION_MS,
+        );
+        return () => window.clearTimeout(timer);
+    }, [noImageError, shakeKey]);
 
     const modelItems = OCR_MODELS.map((model) => ({
         content: <span className="text-sm text-gray-700">{model.label}</span>,
@@ -34,6 +49,7 @@ export default function ChatBox({ onSend, isSending = false }) {
         event.target.value = "";
         if (!file) return;
 
+        setNoImageError(false);
         setLocalError("");
 
         if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
@@ -63,15 +79,18 @@ export default function ChatBox({ onSend, isSending = false }) {
     };
 
     const handleSendMessage = async () => {
+        if (isBusy) return;
+
         if (!image) {
-            setLocalError(t("ChatBox.NoImage"));
+            setLocalError("");
+            setNoImageError(true);
+            setShakeKey((key) => key + 1);
             return;
         }
         if (!selectedModel) {
             setLocalError(t("ChatBox.NoModel"));
             return;
         }
-        if (isBusy) return;
 
         const payload = {
             imageBase64: image.base64,
@@ -82,6 +101,7 @@ export default function ChatBox({ onSend, isSending = false }) {
         };
 
         setLocalError("");
+        setNoImageError(false);
         setIsSubmitting(true);
         setInput("");
         setImage(null);
@@ -160,26 +180,49 @@ export default function ChatBox({ onSend, isSending = false }) {
                             </button>
                         }
                         dropdownItems={modelItems}
-                        settings={{ dropdownPosition: "left", dropdownmt: "mb-2" }}
+                        settings={{ dropdownPosition: "left" }}
                     />
 
                     {/* Buttons */}
                     <div className="flex flex-row gap-1">
-                        <button
-                            type="button"
-                            title={t("ChatBox.AttachImage")}
-                            onClick={() => fileInputRef.current?.click()}
-                            disabled={isBusy}
-                            className="flex items-center justify-center w-7 h-7 rounded-full text-gray-600 hover:bg-gray-500 hover:text-gray-200 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-150 cursor-pointer"
-                        >
-                            <FaPaperclip size={16} />
-                        </button>
+                        <div className="relative flex items-center">
+                            <AnimatePresence>
+                                {noImageError && (
+                                    <motion.span
+                                        key="attachment-no-image-tooltip"
+                                        id="attachment-no-image-tooltip"
+                                        role="tooltip"
+                                        initial={{ opacity: 0 }}
+                                        animate={{ opacity: 1 }}
+                                        exit={{ opacity: 0 }}
+                                        transition={{ duration: 0.2, ease: "easeOut" }}
+                                        className="pointer-events-none absolute bottom-full right-0 z-50 mb-2 whitespace-nowrap rounded-md bg-gray-200 px-2.5 py-1.5 text-xs font-medium text-gray-800 shadow-lg"
+                                    >
+                                        {t("ChatBox.NoImage")}
+                                        <span className="absolute right-3 top-full border-4 border-transparent border-t-gray-200" />
+                                    </motion.span>
+                                )}
+                            </AnimatePresence>
+                            <span key={shakeKey} className={`inline-flex ${noImageError ? "attachment-shake" : ""}`}>
+                                <button
+                                    type="button"
+                                    title={noImageError ? undefined : t("ChatBox.AttachImage")}
+                                    aria-label={t("ChatBox.AttachImage")}
+                                    aria-describedby={noImageError ? "attachment-no-image-tooltip" : undefined}
+                                    onClick={() => fileInputRef.current?.click()}
+                                    disabled={isBusy}
+                                    className="flex items-center justify-center w-7 h-7 rounded-full text-gray-600 hover:bg-gray-500 hover:text-gray-200 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-150 cursor-pointer"
+                                >
+                                    <FaPaperclip size={16} />
+                                </button>
+                            </span>
+                        </div>
                         <button
                             type="button"
                             title={t("ChatBox.Send")}
                             onClick={handleSendMessage}
-                            disabled={!canSend}
-                            className="flex items-center justify-center w-7 h-7 rounded-full text-gray-600 hover:bg-gray-500 hover:text-gray-200 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-150 cursor-pointer"
+                            disabled={isBusy}
+                            className={`flex items-center justify-center w-7 h-7 rounded-full text-gray-600 hover:bg-gray-500 hover:text-gray-200 active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed transition-all duration-150 cursor-pointer ${!canSend && !isBusy ? "opacity-50" : ""}`}
                         >
                             {isBusy ? <FaSpinner size={16} className="animate-spin" /> : <FaArrowRight size={16} />}
                         </button>

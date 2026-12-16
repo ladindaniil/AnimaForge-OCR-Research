@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { OCR_MODELS } from "../../../Constants/OCR";
 
 export default function ChatMessage({ message }) {
     const { t } = useTranslation();
@@ -12,6 +13,8 @@ export default function ChatMessage({ message }) {
         : message.isError
             ? ERROR_STYLING
             : BOT_STYLING;
+    const modelLabel = OCR_MODELS.find((model) => model.id === message.model)?.label;
+    const hasConfidence = typeof message.confidence === "number";
 
     return (
         <div className={`${BASE_CLASS} ${messageStyle}`}>
@@ -23,9 +26,11 @@ export default function ChatMessage({ message }) {
                 />
             )}
             <div className="whitespace-pre-wrap break-words">{message.content}</div>
-            {message.sender === "bot" && !message.isError && typeof message.confidence === "number" && (
+            {message.sender === "bot" && !message.isError && (modelLabel || hasConfidence) && (
                 <span className="mt-1 block text-xs opacity-60">
-                    {t("ChatPage.Confidence")}: {Math.round(message.confidence * 100)}%
+                    {modelLabel}
+                    {modelLabel && hasConfidence ? " · " : ""}
+                    {hasConfidence ? `${t("ChatPage.Confidence")}: ${Math.round(message.confidence * 100)}%` : ""}
                 </span>
             )}
         </div>

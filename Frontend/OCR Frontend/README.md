@@ -22,12 +22,14 @@ frontend origin, add it to the backend's `ALLOWED_ORIGINS`.
 
 - The paperclip button opens a file picker for JPEG, PNG, WebP, BMP, TIFF or GIF
   images (up to 10 MB). The image is converted to base64 in the browser.
-- The model dropdown currently lists `CRNN VGG16-BN` (`crnn_vgg16_bn`), the only
-  OCR model implemented in this repository.
+- The model dropdown lists `CRNN VGG16-BN` (`crnn_vgg16_bn`) and
+  `CRNN + Qwen3-8B` (`llm`). The second option runs CRNN recognition and then
+  Qwen OCR post-processing through the backend.
 - Sending a message POSTs `{"image": "<base64>", "model": "<model id>"}` to
   `{VITE_API_URL}/api/ocr`.
 - The user message shows the image preview (while the page is open); the bot
-  reply shows the recognized text and, when available, the model confidence.
+  reply shows the recognized text, the model that produced it, and, when
+  available, the OCR confidence.
 - The textarea is an optional client-side caption. It is shown in the chat but is
   not sent to the OCR endpoint.
 - Each chat in the sidebar can be renamed inline and deleted. Renaming commits on
