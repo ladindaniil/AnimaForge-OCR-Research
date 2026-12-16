@@ -266,7 +266,9 @@ def main() -> None:
     parser.add_argument("--chunk-size", type=int, default=256, help="images loaded in memory per chunk (default 256)")
     parser.add_argument("--device", default=None, help="cpu | cuda (auto-detected by default)")
     parser.add_argument("--amp", action="store_true", help="fp16 mixed precision on GPU (ignored on CPU)")
-    parser.add_argument("--weights", default=None, help="path to the .pt checkpoint (default: bundled weights/)")
+    parser.add_argument("--weights", required=True,
+                        help="path to a trained CRNN checkpoint (.pt, any filename: "
+                             "best.pt, epoch_001.pt, or docTR's french crnn_vgg16_bn)")
     parser.add_argument("--no-split", action="store_true", help="disable wide-crop splitting (AR>8)")
     parser.add_argument("--keep-spaces", action="store_true", help="do NOT strip whitespace before computing CER")
     parser.add_argument("--output", default=None, help="optional TSV path with per-sample details")

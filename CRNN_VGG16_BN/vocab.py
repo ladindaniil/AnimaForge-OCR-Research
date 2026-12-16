@@ -1,15 +1,20 @@
 """Vocabulary used by the `crnn_vgg16_bn` recognition model.
 
-Extracted from doctr/datasets/vocabs.py (VOCABS["english"]).
+docTR's french vocabulary (VOCABS["french"], 126 characters).
 Index i in this string corresponds to output class i. The CTC blank is
-appended AFTER the vocabulary (class index = len(ENGLISH_VOCAB)).
+appended AFTER the vocabulary (class index = len(FRENCH_VOCAB) = 126).
 
-Note: there is no english-vocab pretrained recognition checkpoint for this architecture;
-the model's output head is always trained from scratch (see train.py).
+The model is configured for docTR's french `crnn_vgg16_bn` checkpoint, which was
+trained with exactly this vocabulary, so all of its weights (including the
+`linear` head) load as-is.
 """
 
-ENGLISH_VOCAB = '0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ!"#$%&\'()*+,-./:;<=>?@[\\]^_`{|}~°£€¥¢฿'
+FRENCH_VOCAB = (
+    "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    "!\"#$%&'()*+,-./:;<=>?@[\\]^_`{|}~°£€¥¢฿"
+    "àâéèêëîïôùûüçÀÂÉÈÊËÎÏÔÙÛÜÇ"
+)
 
-DEFAULT_VOCAB = ENGLISH_VOCAB
+DEFAULT_VOCAB = FRENCH_VOCAB
 
-__all__ = ["ENGLISH_VOCAB", "DEFAULT_VOCAB"]
+__all__ = ["FRENCH_VOCAB", "DEFAULT_VOCAB"]

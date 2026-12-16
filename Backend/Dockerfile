@@ -24,6 +24,7 @@ RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
 
 COPY Backend /app/Backend
 COPY CRNN_VGG16_BN /app/CRNN_VGG16_BN
+COPY LLM /app/LLM
 
 RUN useradd -m -u 1000 appuser && chown -R appuser:appuser /app
 USER appuser

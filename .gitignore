@@ -1,3 +1,5 @@
 __pycache__/
 *.pyc
 CRNN_VGG16_BN/checkpoints/
+CRNN_VGG16_BN/weights/crnn_vgg16_bn-french.pt
+CRNN_VGG16_BN/weights/crnn_vgg16_bn-french.download

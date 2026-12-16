@@ -16,6 +16,11 @@ logger = logging.getLogger(__name__)
 BACKEND_DIR = Path(__file__).resolve().parent
 REPO_ROOT = BACKEND_DIR.parent
 
+DEFAULT_CRNN_WEIGHTS_URL = (
+    "https://doctr-static.mindee.com/models?id=v0.12.0/"
+    "crnn_vgg16_bn-0417f351.pt&src=0"
+)
+
 # Keep local configuration in Backend/.env. Real environment variables always win.
 load_dotenv(BACKEND_DIR / ".env")
 
@@ -70,6 +75,7 @@ class Settings:
     rate_limit: str
     device: str | None
     crnn_weights_path: Path | None
+    crnn_weights_url: str
 
     @property
     def is_production(self) -> bool:
@@ -106,7 +112,14 @@ def get_settings() -> Settings:
         rate_limit=os.getenv("OCR_RATE_LIMIT", "60/minute").strip() or "60/minute",
         device=os.getenv("OCR_DEVICE", "").strip() or None,
         crnn_weights_path=_env_path("CRNN_WEIGHTS_PATH"),
+        crnn_weights_url=os.getenv("CRNN_WEIGHTS_URL", "").strip() or DEFAULT_CRNN_WEIGHTS_URL,
     )
 
 
-__all__ = ["BACKEND_DIR", "REPO_ROOT", "Settings", "get_settings"]
+__all__ = [
+    "BACKEND_DIR",
+    "DEFAULT_CRNN_WEIGHTS_URL",
+    "REPO_ROOT",
+    "Settings",
+    "get_settings",
+]

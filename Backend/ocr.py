@@ -1,7 +1,8 @@
 """OCR model registry and image handling for the AnimaOCR backend.
 
-Only the CRNN model lives in this repository today. New models can be added to
-``OCRService`` by registering another loader; the HTTP endpoint does not change.
+The service composes CRNN recognition with optional Qwen post-processing. New
+models can be added by registering another loader; the HTTP endpoint does not
+change.
 """
 
 from __future__ import annotations
@@ -10,10 +11,12 @@ import base64
 import binascii
 import io
 import logging
+import os
 import re
 import threading
+import urllib.request
 from pathlib import Path
-from typing import Protocol
+from typing import Callable, Protocol
 
 import numpy as np
 from PIL import Image, UnidentifiedImageError
@@ -33,6 +36,7 @@ __all__ = [
 
 _SUPPORTED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP", "BMP", "TIFF", "GIF"}
 _WHITESPACE_RE = re.compile(r"\s+")
+_OFFICIAL_CRNN_WEIGHTS = REPO_ROOT / "CRNN_VGG16_BN" / "weights" / "crnn_vgg16_bn-french.pt"
 
 
 def _format_size(num_bytes: int) -> str:
@@ -67,15 +71,51 @@ class CropRecognizer(Protocol):
     def __call__(self, crops: list[np.ndarray]) -> list[tuple[str, float]]: ...
 
 
+class _CRNNPipeline:
+    """Serialize CRNN inference because the same recognizer is shared with LLM."""
+
+    def __init__(self, recognizer: CropRecognizer) -> None:
+        self._recognizer = recognizer
+        self._lock = threading.Lock()
+
+    def __call__(self, crops: list[np.ndarray]) -> list[tuple[str, float]]:
+        with self._lock:
+            return self._recognizer(crops)
+
+
+class _LLMPipeline:
+    """CRNN recognition followed by Qwen OCR post-processing."""
+
+    def __init__(self, recognizer: CropRecognizer, correct_text: Callable[[str], str]) -> None:
+        self._recognizer = recognizer
+        self._correct_text = correct_text
+
+    def __call__(self, crops: list[np.ndarray]) -> list[tuple[str, float]]:
+        corrected: list[tuple[str, float]] = []
+        for text, confidence in self._recognizer(crops):
+            try:
+                corrected_text = self._correct_text(text)
+            except Exception as exc:
+                logger.exception("LLM post-processing failed")
+                raise ModelUnavailableError(
+                    "The LLM post-processing service is unavailable. "
+                    "Check LLM_BASE_URL and the Qwen server."
+                ) from exc
+            corrected.append((corrected_text, confidence))
+        return corrected
+
+
 class OCRService:
-    """Lazily loads OCR models and runs inference one request at a time per model."""
+    """Lazily loads OCR models and runs inference for the requested model."""
 
     def __init__(self, settings: Settings | None = None) -> None:
         self.settings = settings or get_settings()
-        self._loaders = {"crnn_vgg16_bn": self._load_crnn}
+        self._loaders = {
+            "crnn_vgg16_bn": self._load_crnn,
+            "llm": self._load_llm,
+        }
         self._models: dict[str, CropRecognizer] = {}
-        self._inference_locks: dict[str, threading.Lock] = {}
-        self._load_lock = threading.Lock()
+        self._load_lock = threading.RLock()
 
     @property
     def available_models(self) -> tuple[str, ...]:
@@ -87,8 +127,7 @@ class OCRService:
         crop = self._decode_image(image)
         model = self._get_model(normalized_model)
 
-        with self._inference_locks[normalized_model]:
-            results = model([crop])
+        results = model([crop])
 
         if not results:
             raise RuntimeError(f"Model {normalized_model!r} returned no prediction")
@@ -128,7 +167,6 @@ class OCRService:
                 ) from exc
 
             self._models[model_name] = model
-            self._inference_locks[model_name] = threading.Lock()
             return model
 
     def _load_crnn(self) -> CropRecognizer:
@@ -143,7 +181,7 @@ class OCRService:
         weights = self._resolve_crnn_weights()
         try:
             recognizer = Recognizer(
-                weights_path=str(weights) if weights is not None else None,
+                weights_path=str(weights),
                 device=self.settings.device,
             )
         except Exception as exc:
@@ -152,10 +190,23 @@ class OCRService:
                 "The CRNN recognizer could not be initialized. Check the server logs."
             ) from exc
 
-        logger.info("Loaded CRNN recognizer (weights: %s)", weights or "none, backbone only")
-        return recognizer
+        logger.info("Loaded CRNN recognizer (weights: %s)", weights)
+        return _CRNNPipeline(recognizer)
 
-    def _resolve_crnn_weights(self) -> Path | None:
+    def _load_llm(self) -> CropRecognizer:
+        try:
+            from LLM.llm import correct_text
+        except Exception as exc:
+            logger.exception("Could not import the LLM runtime")
+            raise ModelUnavailableError(
+                "The LLM runtime is unavailable. Install Backend/requirements.txt."
+            ) from exc
+
+        ocr_pipeline = self._get_model("crnn_vgg16_bn")
+        logger.info("Loaded LLM post-processing pipeline")
+        return _LLMPipeline(ocr_pipeline, correct_text)
+
+    def _resolve_crnn_weights(self) -> Path:
         configured = self.settings.crnn_weights_path
         if configured is not None:
             if not configured.is_file():
@@ -172,13 +223,37 @@ class OCRService:
             logger.info("Using the most recent CRNN checkpoint: %s", latest)
             return latest
 
-        logger.warning(
-            "No trained CRNN checkpoint was found. The recognizer will use the "
-            "pretrained backbone with a freshly initialized output head, so its "
-            "predictions are not meaningful until you train the model or set "
-            "CRNN_WEIGHTS_PATH."
-        )
-        return None
+        if _OFFICIAL_CRNN_WEIGHTS.is_file():
+            logger.info("Using the official CRNN checkpoint: %s", _OFFICIAL_CRNN_WEIGHTS)
+            return _OFFICIAL_CRNN_WEIGHTS
+
+        return self._download_official_crnn_weights()
+
+    def _download_official_crnn_weights(self) -> Path:
+        url = self.settings.crnn_weights_url
+        if not url:
+            raise ModelUnavailableError(
+                "No CRNN weights were found. Set CRNN_WEIGHTS_PATH or CRNN_WEIGHTS_URL."
+            )
+
+        _OFFICIAL_CRNN_WEIGHTS.parent.mkdir(parents=True, exist_ok=True)
+        temporary_path = _OFFICIAL_CRNN_WEIGHTS.with_suffix(".download")
+        logger.info("Downloading the official CRNN checkpoint to %s", _OFFICIAL_CRNN_WEIGHTS)
+        try:
+            urllib.request.urlretrieve(url, temporary_path)
+            if temporary_path.stat().st_size == 0:
+                raise RuntimeError("Downloaded checkpoint is empty")
+            os.replace(temporary_path, _OFFICIAL_CRNN_WEIGHTS)
+        except Exception as exc:
+            if temporary_path.exists():
+                temporary_path.unlink()
+            logger.exception("Could not download the official CRNN checkpoint")
+            raise ModelUnavailableError(
+                "The CRNN weights could not be downloaded. "
+                "Set CRNN_WEIGHTS_PATH or check CRNN_WEIGHTS_URL."
+            ) from exc
+
+        return _OFFICIAL_CRNN_WEIGHTS
 
     # ------------------------------------------------------------------ #
     # Image input
