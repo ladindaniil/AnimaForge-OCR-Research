@@ -1,0 +1,15 @@
+.git
+.gitignore
+.dockerignore
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/node_modules/
+Frontend/
+**/.env
+**/.env.*
+!**/.env.example
+**/deploy.env
+**/*.log
+*.ps1
+.DS_Store

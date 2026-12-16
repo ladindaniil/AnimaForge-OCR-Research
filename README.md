@@ -15,6 +15,15 @@ were therefore removed; the model instead initializes its backbone from docTR's
 docTR uses when building a CRNN without recognition weights), while the output head starts
 fresh. **Train the model (see below) before using it for inference.**
 
+## Web app
+
+The AnimaOCR web app consists of a React chat frontend and a FastAPI backend:
+
+- [`Backend/README.md`](Backend/README.md) — single `POST /api/ocr` endpoint,
+  base64 image upload, model selection, and deployment notes.
+- [`Frontend/OCR Frontend`](Frontend/OCR%20Frontend) — image upload, OCR API
+  integration, and chat history persisted in browser cookies.
+
 ## Layout
 
 ```
