@@ -13,10 +13,6 @@ repository, and returns recognized text. Chat history is intentionally **not**
 stored on the server; the frontend keeps it in browser cookies. There are no chat
 or user endpoints.
 
-The implementation follows the `Unique Wear/my-app/backend` FastAPI style
-(lifespan, middleware, logging, rate limiting, CORS, centralized error handling)
-but reuses the `CRNN_VGG16_BN` package instead of adding another OCR library.
-
 ## Quick start
 
 Run commands from the repository root:
