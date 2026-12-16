@@ -1,9 +1,28 @@
+import { useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "framer-motion";
+import { useTranslation } from "react-i18next";
 import ChatBox from "./ChatBox";
 import ChatMessage from "./ChatMessage";
 
-export default function ChatContainer({ isSideBarOpen, messages, onSend, chatTitle }) {
+export default function ChatContainer({
+    isSideBarOpen,
+    messages,
+    onSend,
+    chatTitle,
+    isLoading = false,
+    isBusy = false,
+    composerKey = 0,
+}) {
+    const { t } = useTranslation();
+    const messagesContainerRef = useRef(null);
     const hasMessages = messages.length > 0;
+
+    useEffect(() => {
+        const container = messagesContainerRef.current;
+        if (container) {
+            container.scrollTop = container.scrollHeight;
+        }
+    }, [messages, isLoading]);
 
     return (
         <div className="absolute inset-0 flex justify-center pointer-events-none">
@@ -35,7 +54,10 @@ export default function ChatContainer({ isSideBarOpen, messages, onSend, chatTit
                 </AnimatePresence>
 
                 {/* Message Column */}
-                <div className="w-full justify-baseline flex flex-col gap-y-4 mb-2 flex-1 min-h-0 overflow-y-auto mt-16 scrollbar-none">
+                <div
+                    ref={messagesContainerRef}
+                    className="w-full justify-baseline flex flex-col gap-y-4 mb-2 flex-1 min-h-0 overflow-y-auto mt-16 scrollbar-none"
+                >
                     <AnimatePresence initial={false}>
                         {messages.map((message) => (
                             <motion.div
@@ -49,6 +71,23 @@ export default function ChatContainer({ isSideBarOpen, messages, onSend, chatTit
                                 <ChatMessage message={message} />
                             </motion.div>
                         ))}
+                    </AnimatePresence>
+
+                    <AnimatePresence initial={false}>
+                        {isLoading && (
+                            <motion.div
+                                key="ocr-loading"
+                                initial={{ opacity: 0 }}
+                                animate={{ opacity: 1 }}
+                                exit={{ opacity: 0 }}
+                                transition={{ duration: 0.2, ease: "easeOut" }}
+                                className="self-start"
+                            >
+                                <div className="w-full px-4 py-2 rounded-2xl bg-gray-400 text-gray-700 animate-pulse">
+                                    {t("ChatPage.Recognizing")}
+                                </div>
+                            </motion.div>
+                        )}
                     </AnimatePresence>
                 </div>
 
@@ -78,7 +117,7 @@ export default function ChatContainer({ isSideBarOpen, messages, onSend, chatTit
                         transition={{ duration: 0.3, ease: "easeInOut" }}
                         className="w-full"
                     >
-                        <ChatBox onSend={onSend} />
+                        <ChatBox key={composerKey} onSend={onSend} isSending={isBusy} />
                     </motion.div>
                 </div>
             </motion.div>

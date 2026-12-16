@@ -1,25 +1,55 @@
-import { useState } from 'react';
-import { FaChevronLeft, FaChevronRight } from 'react-icons/fa';
+import { Fragment, useState } from 'react';
+import { FaChevronLeft, FaChevronRight, FaPlus } from 'react-icons/fa';
 import { motion, AnimatePresence } from 'framer-motion';
 import SideBarChatRow from './SideBarChatRow';
+import DeleteChatModal from './DeleteChatModal';
 import { useTranslation } from 'react-i18next';
 import Cookies from 'universal-cookie';
 import { updateLanguageFromCookie } from '../../../../i18n';
 import Dropdown from '../../../Components/Buttons/Dropdown';
-import { FaPlus } from "react-icons/fa";
 import { PRIMARY_BUTTON_STYLE } from '../../../Constants/ButtonStyles';
+import { getChatAgeDays } from '../../../Utils/chatCookies';
 
-export default function SideBar({ chats, isOpen, setIsOpen, onNewChat, onLoadChat }) {
+export default function SideBar({
+    chats,
+    activeChatId,
+    isOpen,
+    setIsOpen,
+    onNewChat,
+    onLoadChat,
+    onRenameChat,
+    onDeleteChat,
+}) {
     const { t } = useTranslation();
 
     const cookies = new Cookies();
 
     const [currentLanguage, setCurrentLanguage] = useState(cookies.get('language') || 'en');
+    const [chatToDelete, setChatToDelete] = useState(null);
+
+    const chatsWithAge = chats.map((chat) => ({
+        ...chat,
+        age: getChatAgeDays(chat),
+    }));
+    const chatGroups = [
+        { key: 'today', label: t('SideBar.Today'), chats: chatsWithAge.filter(chat => chat.age < 1) },
+        { key: 'week', label: t('SideBar.7Days'), chats: chatsWithAge.filter(chat => chat.age >= 1 && chat.age < 7) },
+        { key: 'month', label: t('SideBar.30Days'), chats: chatsWithAge.filter(chat => chat.age >= 7) },
+    ].filter(group => group.chats.length > 0);
 
     const handleLanguageChange = (newLanguage) => {
         cookies.set('language', newLanguage, { path: '/' });
         setCurrentLanguage(newLanguage);
         updateLanguageFromCookie();
+    };
+
+    const handleCancelDelete = () => setChatToDelete(null);
+
+    const handleConfirmDelete = () => {
+        if (chatToDelete) {
+            onDeleteChat(chatToDelete.id);
+        }
+        setChatToDelete(null);
     };
 
     return (
@@ -76,44 +106,25 @@ export default function SideBar({ chats, isOpen, setIsOpen, onNewChat, onLoadCha
                             <div className="flex flex-col h-full w-full mt-4 min-h-0">
                                 <div className="px-4 no-scrollbar-arrows scrollbar-thumb-gray-600 scrollbar-track-transparent flex flex-col w-full flex-1 min-h-0 overflow-y-auto">
 
-                                    {(() => {
-                                        const TodayChats = chats.filter(chat => chat.age <= 1);
-                                        if (TodayChats.length === 0) return null;
-                                        return (
-                                            <>
-                                                <span className='ml-2 text-xs font-semibold mt-2'>{t("SideBar.Today")}</span>
-                                                {TodayChats.map((chat, key) => (
-                                                    <SideBarChatRow key={key} chat={chat} onClick={() => onLoadChat(chat)} />
-                                                ))}
-                                            </>
-                                        );
-                                    })()}
+                                    {chatGroups.map((group) => (
+                                        <Fragment key={group.key}>
+                                            <span className='ml-2 text-xs font-semibold mt-2'>{group.label}</span>
+                                            {group.chats.map((chat) => (
+                                                <SideBarChatRow
+                                                    key={chat.id}
+                                                    chat={chat}
+                                                    isActive={chat.id === activeChatId}
+                                                    onClick={() => onLoadChat(chat)}
+                                                    onRename={onRenameChat}
+                                                    onDelete={setChatToDelete}
+                                                />
+                                            ))}
+                                        </Fragment>
+                                    ))}
 
-                                    {(() => {
-                                        const SevenDaysChats = chats.filter(chat => chat.age > 1 && chat.age <= 7);
-                                        if (SevenDaysChats.length === 0) return null;
-                                        return (
-                                            <>
-                                                <span className='ml-2 text-xs font-semibold mt-2'>{t("SideBar.7Days")}</span>
-                                                {SevenDaysChats.map((chat, key) => (
-                                                    <SideBarChatRow key={key} chat={chat} onClick={() => onLoadChat(chat)} />
-                                                ))}
-                                            </>
-                                        );
-                                    })()}
-
-                                    {(() => {
-                                        const ThirtyDaysChats = chats.filter(chat => chat.age >= 7);
-                                        if (ThirtyDaysChats.length === 0) return null;
-                                        return (
-                                            <>
-                                                <span className='ml-2 text-xs font-semibold mt-2'>{t("SideBar.30Days")}</span>
-                                                {ThirtyDaysChats.map((chat, key) => (
-                                                    <SideBarChatRow key={key} chat={chat} onClick={() => onLoadChat(chat)} />
-                                                ))}
-                                            </>
-                                        );
-                                    })()}
+                                    {chats.length === 0 && (
+                                        <span className='ml-2 text-xs font-semibold mt-2'>{t("SideBar.NoChats")}</span>
+                                    )}
 
                                 </div>
                             </div>
@@ -140,6 +151,13 @@ export default function SideBar({ chats, isOpen, setIsOpen, onNewChat, onLoadCha
                     </motion.div>
                 )}
             </AnimatePresence>
+
+            <DeleteChatModal
+                isOpen={Boolean(chatToDelete)}
+                chatTitle={chatToDelete?.title ?? ""}
+                onCancel={handleCancelDelete}
+                onConfirm={handleConfirmDelete}
+            />
         </>
     );
 }
