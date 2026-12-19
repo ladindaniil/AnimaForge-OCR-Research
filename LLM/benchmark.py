@@ -33,6 +33,7 @@
 #     so WER mostly reflects the (missing) word segmentation of the model.
 
 import argparse
+import ast
 import json
 import os
 import sys
@@ -42,7 +43,7 @@ import numpy as np
 import torch
 
 from CRNN_VGG16_BN.predictor import Recognizer, load_image
-from .llm import llm_batch_correction,init
+from .llm import llm_batch_correction
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".bmp", ".tif", ".tiff", ".webp")
 
 
@@ -150,6 +151,27 @@ def normalize(s: str, keep_spaces: bool) -> str:
     return s if keep_spaces else "".join(s.split())
 
 
+def parse_corrections(raw: str, expected: int) -> list[str]:
+    """Parse Qwen's corrected-lines response and verify its length."""
+    text = raw.strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else ""
+        text = text.rsplit("```", 1)[0].strip()
+    try:
+        value = ast.literal_eval(text)
+    except (ValueError, SyntaxError):
+        value = None
+    if isinstance(value, (list, tuple)):
+        lines = [str(item) for item in value]
+    else:
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+    if len(lines) != expected:
+        raise ValueError(
+            f"Qwen returned {len(lines)} line(s), expected {expected}: {text[:200]!r}"
+        )
+    return lines
+
+
 def run(args: argparse.Namespace) -> int:
     gt = load_answers(args.answers)
     filenames = list(gt.keys())
@@ -173,6 +195,12 @@ def run(args: argparse.Namespace) -> int:
             "error: --device cuda requested but torch.cuda is not available "
             "(this machine has a CPU-only torch build and/or no GPU)"
         )
+    if args.batch_size < 1:
+        sys.exit("error: --batch-size must be >= 1")
+    if args.chunk_size < 1:
+        sys.exit("error: --chunk-size must be >= 1")
+    if args.progress < 0:
+        sys.exit("error: --progress must be >= 0")
 
     recognizer = Recognizer(
         weights_path=args.weights,
@@ -191,41 +219,61 @@ def run(args: argparse.Namespace) -> int:
     per_sample: list[dict] = []
     t0 = time.perf_counter()
 
+    last_progress_bucket = 0
+
     for chunk_start in range(0, len(paths), args.chunk_size):
         chunk = paths[chunk_start : chunk_start + args.chunk_size]
-        crops = [load_image(p) for p in chunk]
-        text,_ = recognizer(crops)
-        text = llm_batch_correction(text)
-        for path, pred_text in zip(chunk, text):
-            gt_text = gt[name_of[path]]
-            p_norm, g_norm = normalize(pred_text, args.keep_spaces), normalize(gt_text, args.keep_spaces)
 
-            char_dist = _str_distance(p_norm, g_norm)
-            total_char_dist += char_dist
-            total_gt_chars += len(g_norm)
+        # --batch-size controls both the CRNN forward batch and the Qwen batch.
+        for batch_start in range(0, len(chunk), args.batch_size):
+            batch = chunk[batch_start : batch_start + args.batch_size]
+            crops = [load_image(p) for p in batch]
+            preds = recognizer(crops)
+            ocr_texts = [text for text, _conf in preds]
+            print("OCR: ", ocr_texts)
 
-            # WER is always computed on the raw (unmodified) strings
-            pred_words, gt_words = pred_text.split(), gt_text.split()
-            total_word_dist += _token_distance(pred_words, gt_words)
-            total_gt_words += len(gt_words)
+            qwen_text = llm_batch_correction(str(ocr_texts))
+            print("Qwen:", qwen_text)
+            try:
+                corrected = parse_corrections(qwen_text, len(batch))
+            except ValueError as exc:
+                sys.exit(f"error: {exc}")
 
-            n_exact += int(p_norm == g_norm)
-            n_done += 1
-            per_sample.append({
-                "image": os.path.basename(path),
-                "gt": gt_text,
-                "pred": pred_text,
-                "cer": char_dist / max(len(g_norm), 1),
-            })
+            for path, pred_text in zip(batch, corrected):
+                gt_text = gt[name_of[path]]
+                p_norm = normalize(pred_text, args.keep_spaces)
+                g_norm = normalize(gt_text, args.keep_spaces)
 
-        if args.progress and (chunk_start // args.chunk_size) % args.progress == 0:
-            elapsed = time.perf_counter() - t0
-            cer_now = total_char_dist / max(total_gt_chars, 1)
-            wer_now = total_word_dist / max(total_gt_words, 1)
-            print(
-                f"[{n_done}/{len(paths)}] {elapsed:.1f}s | CER {cer_now:.4f} | WER {wer_now:.4f}",
-                file=sys.stderr,
-            )
+                char_dist = _str_distance(p_norm, g_norm)
+                total_char_dist += char_dist
+                total_gt_chars += len(g_norm)
+
+                # WER is always computed on the raw (unmodified) strings
+                pred_words, gt_words = pred_text.split(), gt_text.split()
+                total_word_dist += _token_distance(pred_words, gt_words)
+                total_gt_words += len(gt_words)
+
+                n_exact += int(p_norm == g_norm)
+                n_done += 1
+                per_sample.append({
+                    "image": os.path.basename(path),
+                    "gt": gt_text,
+                    "pred": pred_text,
+                    "cer": char_dist / max(len(g_norm), 1),
+                })
+
+                # Progress is image-based, independent of batch/chunk size.
+                if args.progress:
+                    bucket = n_done // args.progress
+                    if bucket > last_progress_bucket:
+                        last_progress_bucket = bucket
+                        elapsed = time.perf_counter() - t0
+                        cer_now = total_char_dist / max(total_gt_chars, 1)
+                        wer_now = total_word_dist / max(total_gt_words, 1)
+                        print(
+                            f"[{n_done}/{len(paths)}] {elapsed:.1f}s | CER {cer_now:.4f} | WER {wer_now:.4f}",
+                            file=sys.stderr,
+                        )
 
     elapsed = time.perf_counter() - t0
     cer = total_char_dist / max(total_gt_chars, 1)
@@ -262,8 +310,10 @@ def main() -> None:
     parser.add_argument("--images", required=True, help="directory containing the crop images")
     parser.add_argument("--answers", required=True, help="b-mod answers file ('<filename><TAB><transcript>' per line)")
     parser.add_argument("--split-file", default=None, help="optional filename list (one per line) to restrict the set")
-    parser.add_argument("--batch-size", type=int, default=128, help="model batch size (default 128)")
-    parser.add_argument("--chunk-size", type=int, default=256, help="images loaded in memory per chunk (default 256)")
+    parser.add_argument("--batch-size", type=int, default=128,
+                        help="CRNN forward and Qwen correction batch size (default 128)")
+    parser.add_argument("--chunk-size", type=int, default=256,
+                        help="images loaded per chunk (default 256); must be >= batch size to fill batches")
     parser.add_argument("--device", default=None, help="cpu | cuda (auto-detected by default)")
     parser.add_argument("--amp", action="store_true", help="fp16 mixed precision on GPU (ignored on CPU)")
     parser.add_argument("--weights", required=True,
@@ -272,10 +322,10 @@ def main() -> None:
     parser.add_argument("--no-split", action="store_true", help="disable wide-crop splitting (AR>8)")
     parser.add_argument("--keep-spaces", action="store_true", help="do NOT strip whitespace before computing CER")
     parser.add_argument("--output", default=None, help="optional TSV path with per-sample details")
-    parser.add_argument("--progress", type=int, default=0, metavar="N", help="print progress every N chunks")
+    parser.add_argument("--progress", type=int, default=0, metavar="N",
+                        help="print progress every N images (default: off)")
     args = parser.parse_args()
 
-    init(args.batch_size)
     if not os.path.isfile(args.answers):
         sys.exit(f"error: answers file not found: {args.answers}")
     if not os.path.isdir(args.images):

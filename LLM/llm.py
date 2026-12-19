@@ -1,32 +1,29 @@
 from openai import OpenAI
-SYSTEM_PROMPT = """You are an OCR post-processing engine. Your task is to correct errors in text produced by an OCR system.
-I input OCR text lines delimiter = '\n', you output corrected sentences delimiter = '\n'.
-
-"""
 
 client = OpenAI(
-    base_url="http://192.168.1.108:8080/v1",
+    base_url="http://localhost:8080/v1",
     api_key="EMPTY"
 )
 
 messages = [
-    {"role": "system", "content": None},{}
+    {"role": "system", "content": None}
 ]
-def init(bs):
-    messages[0]['content']=f"""You are an OCR post-processing engine. Your task is to correct errors in text produced by an OCR system.
-Your input: {bs}-length list of sentences, you must output {bs}-length list of corrected sentences. Forget that sentence. Repeat
-
-"""
 
 def llm_batch_correction(preds):
     
 
 
 
-    messages[1]={
-        "role": "user",
-        "content": preds
-    }
+    messages[0]['content']=f"""Your task is to correct errors in text produced by an OCR system.
+lines = {preds}
+Here is processing instructions
+1. process line.
+2. remember it.
+3. Forget previous line context.
+4. Repeat.
+Finally: Stack corrected lines into len(lines)-length list. Print without extra. 
+
+"""
 
     response = client.chat.completions.create(
         model="Qwen/Qwen3-8B",
@@ -37,7 +34,7 @@ def llm_batch_correction(preds):
     answer = response.choices[0].message.content
 
     # print("Qwen:", answer.split('\n'))
-    print("Qwen:", answer)
+    
     return answer
 
 def run(content:list[str]):
